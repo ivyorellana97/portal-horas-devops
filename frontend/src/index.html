@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Portal de Horas Médicas | Red Ambulatoria</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="header">
+    <div class="container header__inner">
+      <div>
+        <h1 class="header__title">Portal de Horas Médicas</h1>
+        <p class="header__subtitle" id="portal-name">Red de centros de atención ambulatoria</p>
+      </div>
+      <div class="status" id="status" aria-live="polite">
+        <span class="status__dot"></span>
+        <span class="status__text">Verificando servicio…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <p class="notice">
+      Demostración académica: todas las horas, centros y especialidades son <strong>ficticios</strong>.
+    </p>
+
+    <section class="panel">
+      <h2 class="panel__title">Especialidades</h2>
+      <div class="chips" id="specialties" role="group" aria-label="Filtrar por especialidad"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel__header">
+        <h2 class="panel__title">Horarios disponibles</h2>
+        <label class="toggle">
+          <input type="checkbox" id="only-available" checked>
+          Solo disponibles
+        </label>
+      </div>
+      <p class="summary" id="summary"></p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Especialidad</th>
+              <th>Centro</th>
+              <th>Fecha</th>
+              <th>Hora</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody id="appointments">
+            <tr><td colspan="5" class="table__empty">Cargando horarios…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      portal-horas-devops · Frontend Nginx + API Flask · <span id="api-version">API v—</span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
