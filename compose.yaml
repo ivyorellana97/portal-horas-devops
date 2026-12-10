@@ -1,0 +1,63 @@
+# Portal de disponibilidad de horas medicas
+# Arquitectura local: navegador -> frontend (Nginx :8080) -> /api/ -> api (Flask :5000)
+#
+# Las variables se leen desde .env (copia de .env.example). Si no existe .env,
+# se usan los valores por defecto indicados con ${VARIABLE:-valor}.
+
+name: portal-horas-devops
+
+services:
+  api:
+    build:
+      context: ./api
+    image: portal-horas-api:1.0.0
+    container_name: portal-api
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      PORTAL_NAME: ${PORTAL_NAME:-Red Ambulatoria Demo}
+      TZ: ${TZ:-America/Santiago}
+    # La API no publica puertos al computador: solo es accesible por la red interna
+    expose:
+      - "5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - portal-net
+
+  frontend:
+    build:
+      context: ./frontend
+    image: portal-horas-frontend:1.0.0
+    container_name: portal-frontend
+    environment:
+      TZ: ${TZ:-America/Santiago}
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/nginx-health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - portal-net
+
+networks:
+  portal-net:
+    name: portal-net
+    driver: bridge

@@ -1,0 +1,161 @@
+name: DevOps Pipeline - Portal de Horas
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+# Minimo privilegio: el pipeline solo necesita leer el repositorio
+permissions:
+  contents: read
+
+jobs:
+  # 1) Validacion de la configuracion declarativa
+  validate:
+    name: Validar configuracion
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar codigo del repositorio
+        uses: actions/checkout@v4
+
+      - name: Validar compose.yaml
+        run: docker compose config --quiet && echo "compose.yaml valido"
+
+      - name: Verificar archivos obligatorios del proyecto
+        run: |
+          for f in frontend/src/index.html frontend/src/styles.css frontend/src/app.js \
+                   frontend/nginx.conf frontend/Dockerfile \
+                   api/app.py api/requirements.txt api/tests/test_app.py api/Dockerfile \
+                   compose.yaml .env.example .gitignore README.md; do
+            test -f "$f" && echo "OK  $f" || { echo "FALTA $f"; exit 1; }
+          done
+
+      - name: Verificar que .env no este versionado
+        run: |
+          if git ls-files --error-unmatch .env 2>/dev/null; then
+            echo "ERROR: el archivo .env no debe estar en el repositorio"; exit 1
+          fi
+          grep -qxF ".env" .gitignore && echo ".env esta excluido en .gitignore"
+
+  # 2) Controles automatizados de seguridad (DevSecOps)
+  security:
+    name: Controles de seguridad
+    runs-on: ubuntu-latest
+    needs: validate
+    steps:
+      - name: Descargar codigo con historial completo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Escaneo de secretos con gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.18.4 \
+            detect --source=/repo --no-banner --verbose --redact
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Auditoria de vulnerabilidades en dependencias (pip-audit)
+        run: |
+          python -m pip install --upgrade pip
+          pip install pip-audit==2.7.3
+          pip-audit -r api/requirements.txt --desc
+
+  # 3) Pruebas automatizadas de la API
+  test:
+    name: Pruebas de la API
+    runs-on: ubuntu-latest
+    needs: validate
+    steps:
+      - name: Descargar codigo del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        working-directory: api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Ejecutar pruebas con pytest
+        working-directory: api
+        run: pytest -v
+
+  # 4) Construccion de imagenes y prueba de salud del sistema completo
+  build-and-health:
+    name: Build de imagenes y prueba de salud
+    runs-on: ubuntu-latest
+    needs: [ security, test ]
+    steps:
+      - name: Descargar codigo del repositorio
+        uses: actions/checkout@v4
+
+      - name: Construir imagenes con Docker Compose
+        run: docker compose build
+
+      - name: Levantar servicios y esperar estado healthy
+        run: docker compose up -d --wait --wait-timeout 120
+
+      - name: Estado de los servicios
+        run: docker compose ps
+
+      - name: Prueba de salud (smoke test) a traves del proxy Nginx
+        run: |
+          set -e
+          echo "== GET /api/health"
+          curl -fsS http://localhost:8080/api/health | tee health.json
+          grep -q '"status":"ok"' health.json
+          echo
+          echo "== GET /api/appointments"
+          curl -fsS http://localhost:8080/api/appointments | head -c 300
+          echo
+          echo "== GET / (portal)"
+          curl -fsS -o /dev/null -w "HTTP %{http_code}\n" http://localhost:8080/
+          echo "== GET ruta inexistente (se espera 404)"
+          code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/api/no-existe)
+          echo "HTTP $code"; test "$code" = "404"
+
+      - name: Logs de los servicios
+        if: always()
+        run: docker compose logs --no-color
+
+      - name: Detener servicios
+        if: always()
+        run: docker compose down
+
+  # 5) Deploy simulado: solo en push a main y si todo lo anterior fue exitoso
+  deploy-simulated:
+    name: Deploy simulado
+    runs-on: ubuntu-latest
+    needs: [ validate, security, test, build-and-health ]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Simular despliegue de la version validada
+        run: |
+          echo "Iniciando despliegue SIMULADO (no se publica en infraestructura externa)"
+          echo "Commit:   ${GITHUB_SHA}"
+          echo "Rama:     ${GITHUB_REF_NAME}"
+          echo "Imagenes: portal-horas-frontend:1.0.0, portal-horas-api:1.0.0"
+          echo "Validaciones previas: configuracion, seguridad, pruebas y salud -> OK"
+          echo "Despliegue simulado completado"
+
+      - name: Registrar resumen del despliegue
+        run: |
+          {
+            echo "## Deploy simulado completado"
+            echo ""
+            echo "| Campo | Valor |"
+            echo "|---|---|"
+            echo "| Commit | \`${GITHUB_SHA::7}\` |"
+            echo "| Rama | ${GITHUB_REF_NAME} |"
+            echo "| Imagenes | portal-horas-frontend:1.0.0, portal-horas-api:1.0.0 |"
+            echo "| Entorno | Simulado (sin infraestructura externa) |"
+          } >> "$GITHUB_STEP_SUMMARY"
